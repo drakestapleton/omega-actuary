@@ -1,0 +1,451 @@
+{
+  "schema": "omega-actuary-h2h-v1",
+  "evidence_class": "MEASURED_DGX_SPARK_GRACE_A64",
+  "environment": {
+    "platform": "NVIDIA DGX Spark (Grace AArch64)",
+    "uname": "Linux aarch64 7.0.0-1019-nvidia #19~24.04.2-Ubuntu SMP PREEMPT_DYNAMIC aarch64 GNU/Linux",
+    "cpu_pin": "taskset -c 18 (Cortex-X925 @ 3.9 GHz max)",
+    "trials_om2_c": 3,
+    "trials_python": 1,
+    "omc_relpath": "seed/out/omc",
+    "omc_sha256": "28fca13d44054e26f78c33d1753fd5c005d08e9144d95985c90bd75b60885072",
+    "sha256_om_sha256": "d1493267d0c2e5f574c0a5634e81e122b17322ac05f67b3b3a8034bc39097c5e",
+    "gcc_version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "gcc_flags": "-O3 -mcpu=native -Wall -Wextra -Werror",
+    "python_version": "Python 3.12.3",
+    "elf_om2": "bin/actuary_bench: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, no section header",
+    "elf_c": "bin/actuary_ref_c: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, not stripped",
+    "ldd_om2": "not a dynamic executable",
+    "ldd_c": "linux-vdso.so.1, libc.so.6, /lib/ld-linux-aarch64.so.1"
+  },
+  "cross_platform_replay": {
+    "evidence_class": "MEASURED_MACBOOK_APPLE_SILICON_ARM64",
+    "uname": "Darwin 25.6.0 RELEASE_ARM64_T8112 arm64",
+    "python_version": "Python 3.14.6",
+    "parity_vs_spark_om2": "BIT_EXACT_PASS",
+    "mc_heap_vs_sorted_verify": "EXACT_PASS",
+    "init_full_ns": 205377625,
+    "delta_5pct_100b_ns": 2464776042,
+    "delta_1pct_100b_ns": 540379000,
+    "delta_5pct_nomerkle_100b_ns": 1075374000,
+    "mc_100k_ns": 159556209
+  },
+  "workload": {
+    "policies": 65536,
+    "merkle_nodes": 131071,
+    "merkle_height": 16,
+    "batches": 100,
+    "mutated_5pct_per_batch": 3277,
+    "mutated_1pct_per_batch": 656,
+    "mc_trials": 100000,
+    "mc_tail_k": 500,
+    "arithmetic": "exact 64-bit signed integer minor units (cents & basis points), zero floats"
+  },
+  "parity_verdict": "BIT_EXACT_PASS_ALL_ENGINES",
+  "gate_verdict": "PASS 8/8",
+  "exact_outputs": {
+    "total_prem_cents": 511232540611,
+    "total_paid_cents": 603757533341,
+    "total_res_cents": 738981148870,
+    "total_exp_cents": 8767465507586,
+    "active_policies": 63480,
+    "open_claims": 28647,
+    "loss_ratio_bps": 11809,
+    "merkle_root_5pct": "b563877ab4693ebb254a6c8fd4bff87749f4af9b5ca90892789073f619d25c77",
+    "merkle_root_1pct": "381f8233bb61803b808ccacba91552705562d178e77e93d83420c4d5f7071164",
+    "mc_mean_loss_cents": 1059478348921,
+    "mc_var_99_5_cents": 1149069398715,
+    "mc_tvar_99_5_cents": 1196795614029,
+    "mc_scr_99_5_cents": 89591049794,
+    "mc_max_loss_cents": 1521361424863,
+    "mc_tail_sum_cents": 598397807014582
+  },
+  "binary_sizes": {
+    "actuary_bench_om2_bytes": 32608,
+    "actuary_bench_om2_kb": 31.84,
+    "actuary_gate_om2_bytes": 41680,
+    "actuary_gate_om2_kb": 40.7,
+    "actuary_ref_c_unstripped_bytes": 72192,
+    "actuary_ref_c_unstripped_kb": 70.5,
+    "actuary_ref_c_stripped_bytes": 67496,
+    "actuary_ref_c_stripped_kb": 65.91,
+    "rule_good_om2_bytes": 1128,
+    "rule_good_om2_kb": 1.1
+  },
+  "raw_timings": {
+    "om2": {
+      "init_full_ns": {
+        "median_ns": 68481387,
+        "min_ns": 68471729,
+        "max_ns": 68484862,
+        "samples_ns": [
+          68481387,
+          68484862,
+          68471729
+        ]
+      },
+      "delta_5pct_100b_ns": {
+        "median_ns": 1133695892,
+        "min_ns": 1129177633,
+        "max_ns": 1141898335,
+        "samples_ns": [
+          1141898335,
+          1129177633,
+          1133695892
+        ]
+      },
+      "full_5pct_100b_ns": {
+        "median_ns": 6664038382,
+        "min_ns": 6662889178,
+        "max_ns": 6666244585,
+        "samples_ns": [
+          6664038382,
+          6666244585,
+          6662889178
+        ]
+      },
+      "delta_1pct_100b_ns": {
+        "median_ns": 325068450,
+        "min_ns": 321788925,
+        "max_ns": 325854139,
+        "samples_ns": [
+          321788925,
+          325854139,
+          325068450
+        ]
+      },
+      "full_1pct_100b_ns": {
+        "median_ns": 6646820733,
+        "min_ns": 6639483737,
+        "max_ns": 6649729150,
+        "samples_ns": [
+          6639483737,
+          6649729150,
+          6646820733
+        ]
+      },
+      "delta_5pct_nomerkle_100b_ns": {
+        "median_ns": 18807904,
+        "min_ns": 17899962,
+        "max_ns": 19989610,
+        "samples_ns": [
+          18807904,
+          17899962,
+          19989610
+        ]
+      },
+      "full_5pct_nomerkle_100b_ns": {
+        "median_ns": 139727502,
+        "min_ns": 138559948,
+        "max_ns": 140639489,
+        "samples_ns": [
+          139727502,
+          138559948,
+          140639489
+        ]
+      },
+      "mc_100k_ns": {
+        "median_ns": 931879,
+        "min_ns": 931607,
+        "max_ns": 933431,
+        "samples_ns": [
+          933431,
+          931607,
+          931879
+        ]
+      }
+    },
+    "c_gcc_o3_native": {
+      "init_full_ns": {
+        "median_ns": 67429815,
+        "min_ns": 67328851,
+        "max_ns": 68363345,
+        "samples_ns": [
+          67328851,
+          67429815,
+          68363345
+        ]
+      },
+      "delta_5pct_100b_ns": {
+        "median_ns": 1144207661,
+        "min_ns": 1129593548,
+        "max_ns": 1144569473,
+        "samples_ns": [
+          1129593548,
+          1144569473,
+          1144207661
+        ]
+      },
+      "full_5pct_100b_ns": {
+        "median_ns": 6533298262,
+        "min_ns": 6530320965,
+        "max_ns": 6548638783,
+        "samples_ns": [
+          6530320965,
+          6548638783,
+          6533298262
+        ]
+      },
+      "delta_1pct_100b_ns": {
+        "median_ns": 327423067,
+        "min_ns": 327383901,
+        "max_ns": 328191685,
+        "samples_ns": [
+          328191685,
+          327383901,
+          327423067
+        ]
+      },
+      "full_1pct_100b_ns": {
+        "median_ns": 6521994729,
+        "min_ns": 6521980537,
+        "max_ns": 6537761595,
+        "samples_ns": [
+          6521994729,
+          6537761595,
+          6521980537
+        ]
+      },
+      "delta_5pct_nomerkle_100b_ns": {
+        "median_ns": 10374288,
+        "min_ns": 10328511,
+        "max_ns": 10422401,
+        "samples_ns": [
+          10328511,
+          10374288,
+          10422401
+        ]
+      },
+      "full_5pct_nomerkle_100b_ns": {
+        "median_ns": 73631819,
+        "min_ns": 73520104,
+        "max_ns": 73765543,
+        "samples_ns": [
+          73765543,
+          73520104,
+          73631819
+        ]
+      },
+      "mc_100k_ns": {
+        "median_ns": 365762,
+        "min_ns": 365171,
+        "max_ns": 365939,
+        "samples_ns": [
+          365762,
+          365939,
+          365171
+        ]
+      }
+    },
+    "python3": {
+      "init_full_ns": {
+        "median_ns": 146841940,
+        "min_ns": 146841940,
+        "max_ns": 146841940,
+        "samples_ns": [
+          146841940
+        ]
+      },
+      "delta_5pct_100b_ns": {
+        "median_ns": 1767539596,
+        "min_ns": 1767539596,
+        "max_ns": 1767539596,
+        "samples_ns": [
+          1767539596
+        ]
+      },
+      "full_5pct_100b_ns": {
+        "median_ns": 13870829490,
+        "min_ns": 13870829490,
+        "max_ns": 13870829490,
+        "samples_ns": [
+          13870829490
+        ]
+      },
+      "delta_1pct_100b_ns": {
+        "median_ns": 444647941,
+        "min_ns": 444647941,
+        "max_ns": 444647941,
+        "samples_ns": [
+          444647941
+        ]
+      },
+      "delta_5pct_nomerkle_100b_ns": {
+        "median_ns": 837768218,
+        "min_ns": 837768218,
+        "max_ns": 837768218,
+        "samples_ns": [
+          837768218
+        ]
+      },
+      "full_5pct_nomerkle_100b_ns": {
+        "median_ns": 7350590464,
+        "min_ns": 7350590464,
+        "max_ns": 7350590464,
+        "samples_ns": [
+          7350590464
+        ]
+      },
+      "mc_100k_ns": {
+        "median_ns": 108403114,
+        "min_ns": 108403114,
+        "max_ns": 108403114,
+        "samples_ns": [
+          108403114
+        ]
+      }
+    }
+  },
+  "derived_metrics": {
+    "om2_delta_5pct_merkle": {
+      "total_ms": 1133.696,
+      "per_batch_ms": 11.337,
+      "per_batch_us": 11336.96,
+      "portfolio_policies_per_sec": 5780738.9,
+      "mutated_policies_per_sec": 289054.6
+    },
+    "om2_full_5pct_merkle": {
+      "total_ms": 6664.038,
+      "per_batch_ms": 66.6404,
+      "per_batch_us": 66640.38,
+      "portfolio_policies_per_sec": 983427.7,
+      "mutated_policies_per_sec": 49174.4
+    },
+    "om2_delta_1pct_merkle": {
+      "total_ms": 325.068,
+      "per_batch_ms": 3.2507,
+      "per_batch_us": 3250.68,
+      "portfolio_policies_per_sec": 20160676.9,
+      "mutated_policies_per_sec": 201803.7
+    },
+    "om2_full_1pct_merkle": {
+      "total_ms": 6646.821,
+      "per_batch_ms": 66.4682,
+      "per_batch_us": 66468.21,
+      "portfolio_policies_per_sec": 985975.1,
+      "mutated_policies_per_sec": 9869.4
+    },
+    "om2_delta_5pct_nomerkle": {
+      "total_ms": 18.808,
+      "per_batch_ms": 0.1881,
+      "per_batch_us": 188.08,
+      "portfolio_policies_per_sec": 348449247.7,
+      "mutated_policies_per_sec": 17423525.8
+    },
+    "om2_full_5pct_nomerkle": {
+      "total_ms": 139.728,
+      "per_batch_ms": 1.3973,
+      "per_batch_us": 1397.28,
+      "portfolio_policies_per_sec": 46902720.7,
+      "mutated_policies_per_sec": 2345279.2
+    },
+    "om2_mc_100k": {
+      "total_ms": 0.9319,
+      "trials_per_sec": 107310069.2,
+      "ns_per_trial": 9.32
+    },
+    "c_delta_5pct_merkle": {
+      "total_ms": 1144.208,
+      "per_batch_ms": 11.4421,
+      "per_batch_us": 11442.08,
+      "portfolio_policies_per_sec": 5727631.6,
+      "mutated_policies_per_sec": 286399.1
+    },
+    "c_full_5pct_merkle": {
+      "total_ms": 6533.298,
+      "per_batch_ms": 65.333,
+      "per_batch_us": 65332.98,
+      "portfolio_policies_per_sec": 1003107.4,
+      "mutated_policies_per_sec": 50158.4
+    },
+    "c_delta_1pct_merkle": {
+      "total_ms": 327.423,
+      "per_batch_ms": 3.2742,
+      "per_batch_us": 3274.23,
+      "portfolio_policies_per_sec": 20015694.3,
+      "mutated_policies_per_sec": 200352.4
+    },
+    "c_full_1pct_merkle": {
+      "total_ms": 6521.995,
+      "per_batch_ms": 65.2199,
+      "per_batch_us": 65219.95,
+      "portfolio_policies_per_sec": 1004846.0,
+      "mutated_policies_per_sec": 10058.3
+    },
+    "c_delta_5pct_nomerkle": {
+      "total_ms": 10.374,
+      "per_batch_ms": 0.1037,
+      "per_batch_us": 103.74,
+      "portfolio_policies_per_sec": 631715641.6,
+      "mutated_policies_per_sec": 31587709.9
+    },
+    "c_full_5pct_nomerkle": {
+      "total_ms": 73.632,
+      "per_batch_ms": 0.7363,
+      "per_batch_us": 736.32,
+      "portfolio_policies_per_sec": 89004999.3,
+      "mutated_policies_per_sec": 4450521.6
+    },
+    "c_mc_100k": {
+      "total_ms": 0.3658,
+      "trials_per_sec": 273401829.6,
+      "ns_per_trial": 3.66
+    },
+    "py_delta_5pct_merkle": {
+      "total_ms": 1767.54,
+      "per_batch_ms": 17.6754,
+      "per_batch_us": 17675.4,
+      "portfolio_policies_per_sec": 3707752.9,
+      "mutated_policies_per_sec": 185399.0
+    },
+    "py_full_5pct_merkle": {
+      "total_ms": 13870.829,
+      "per_batch_ms": 138.7083,
+      "per_batch_us": 138708.29,
+      "portfolio_policies_per_sec": 472473.5,
+      "mutated_policies_per_sec": 23625.1
+    },
+    "py_delta_1pct_merkle": {
+      "total_ms": 444.648,
+      "per_batch_ms": 4.4465,
+      "per_batch_us": 4446.48,
+      "portfolio_policies_per_sec": 14738851.6,
+      "mutated_policies_per_sec": 147532.4
+    },
+    "py_delta_5pct_nomerkle": {
+      "total_ms": 837.768,
+      "per_batch_ms": 8.3777,
+      "per_batch_us": 8377.68,
+      "portfolio_policies_per_sec": 7822688.7,
+      "mutated_policies_per_sec": 391158.3
+    },
+    "py_full_5pct_nomerkle": {
+      "total_ms": 7350.59,
+      "per_batch_ms": 73.5059,
+      "per_batch_us": 73505.9,
+      "portfolio_policies_per_sec": 891574.6,
+      "mutated_policies_per_sec": 44581.5
+    },
+    "py_mc_100k": {
+      "total_ms": 108.4031,
+      "trials_per_sec": 922482.7,
+      "ns_per_trial": 1084.03
+    }
+  },
+  "speedups": {
+    "om2_delta_vs_om2_full_5pct_merkle": 5.88,
+    "om2_delta_vs_om2_full_1pct_merkle": 20.45,
+    "om2_delta_vs_om2_full_5pct_nomerkle": 7.43,
+    "om2_delta_vs_c_full_5pct_merkle": 5.76,
+    "om2_delta_vs_c_delta_5pct_merkle": 1.009,
+    "om2_delta_vs_c_delta_1pct_merkle": 1.007,
+    "om2_delta_vs_py_delta_5pct_merkle": 1.56,
+    "om2_delta_vs_py_full_5pct_merkle": 12.24,
+    "om2_delta_vs_py_delta_5pct_nomerkle": 44.5,
+    "om2_delta_vs_py_full_5pct_nomerkle": 390.8,
+    "om2_delta_vs_c_delta_5pct_nomerkle": 0.552,
+    "om2_mc_vs_py_mc": 116.33,
+    "om2_mc_vs_c_mc": 0.392,
+    "c_mc_vs_om2_mc": 2.55
+  }
+}

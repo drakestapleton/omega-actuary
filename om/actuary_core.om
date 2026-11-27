@@ -1,0 +1,746 @@
+note SPDX-License-Identifier: Apache-2.0
+note om/actuary_core.om: Pure seeded OM-2 regulatory actuarial risk engine.
+note Composed after om2 + om/sha256.om (reuses FIPS 180-4 sh_k round constants & IVs).
+note Zero floats, zero heap allocations, exact 64-bit signed minor units (cents & bps).
+
+const AC_N ulong 65536
+const AC_NODES ulong 131072
+const AC_BATCHES ulong 100
+const AC_MUT5 ulong 3277
+const AC_MUT1 ulong 656
+const AC_MC_TRIALS ulong 100000
+const AC_HEAP_K ulong 500
+
+const AC_INIT_SEED ulong 0x4f4d454741414354
+const AC_MUT_SEED ulong 0x52454e4557414c31
+const AC_MC_SALT ulong 0x534f4c56454e4359
+
+note Actuarial lookup tables (basis points, 10000 = 100%)
+global ac_trate long 8
+global ac_tibnr long 8
+global ac_rload long 8
+global ac_pmult long 4
+global ac_pcoin long 4
+
+note Policy SoA slab (65,536 policies, fixed static memory, zero heap)
+global ac_tier ulong 65536
+global ac_reg ulong 65536
+global ac_peril ulong 65536
+global ac_stat ulong 65536
+global ac_ver ulong 65536
+global ac_sum long 65536
+global ac_ded long 65536
+global ac_clm long 65536
+
+note Cached per-policy adjudicated outputs (cents) for exact algebraic delta
+global ac_prem long 65536
+global ac_paid long 65536
+global ac_res long 65536
+global ac_exp long 65536
+
+note Portfolio rollup aggregates (indices 0..5):
+note 0=total_prem, 1=total_paid, 2=total_res, 3=total_exp, 4=active_cnt, 5=open_clm
+global ac_tot long 8
+global ac_texp long 8
+global ac_tres long 8
+global ac_tprem long 8
+global ac_rexp long 8
+global ac_rres long 8
+global ac_pexp long 4
+
+note Binary SHA-256 Merkle tree (131,072 nodes x 8 uint32 words = 4 MiB)
+note Node 1 = Regulatory Root; nodes 65536..131071 = leaves 0..65535
+global ac_tree uint 1048576
+
+note Incremental dirty-set Merkle queues (deduplicated level-by-level ascent)
+global ac_dmark uchar 131072
+global ac_dq0 ulong 65536
+global ac_dq1 ulong 65536
+global ac_dlen ulong 2
+
+note Fast OM-2 rotr SHA-256 scratchpad (reuses sh_k from seed/ng/sha256.om)
+global ac_sw uint 64
+global ac_sh uint 8
+global ac_sv uint 8
+global ac_lb uchar 64
+
+note SplitMix64 RNG state (slot 0) and Solvency II Monte Carlo Top-500 min-heap
+global ac_rng ulong 2
+global ac_heap long 500
+note MC results: 0=mean, 1=var995, 2=tvar995, 3=scr995, 4=maxloss, 5=tailsum
+global ac_mcres long 8
+
+note Output formatting buffer
+global ac_pbuf uchar 64
+
+fn ac_tables_init to void
+  sh_init
+  put ac_trate 0 120
+  put ac_trate 1 165
+  put ac_trate 2 225
+  put ac_trate 3 310
+  put ac_trate 4 425
+  put ac_trate 5 580
+  put ac_trate 6 790
+  put ac_trate 7 1080
+  put ac_tibnr 0 450
+  put ac_tibnr 1 600
+  put ac_tibnr 2 800
+  put ac_tibnr 3 1050
+  put ac_tibnr 4 1350
+  put ac_tibnr 5 1700
+  put ac_tibnr 6 2150
+  put ac_tibnr 7 2700
+  put ac_rload 0 9500
+  put ac_rload 1 10500
+  put ac_rload 2 13800
+  put ac_rload 3 12900
+  put ac_rload 4 10000
+  put ac_rload 5 11800
+  put ac_rload 6 13200
+  put ac_rload 7 9200
+  put ac_pmult 0 9800
+  put ac_pmult 1 10400
+  put ac_pmult 2 12600
+  put ac_pmult 3 11500
+  put ac_pcoin 0 9000
+  put ac_pcoin 1 8500
+  put ac_pcoin 2 8000
+  put ac_pcoin 3 9500
+end
+
+note Exact cross-platform SplitMix64 PRNG (unsigned wrapping mod 2^64)
+fn ac_rng_seed s ulong to void
+  put ac_rng 0 s
+end
+
+fn ac_sm64 to ulong inline
+  s = add get ac_rng 0 0x9e3779b97f4a7c15
+  put ac_rng 0 s
+  z = mul xor s shr s 30 0xbf58476d1ce4e5b9
+  z = mul xor z shr z 27 0x94d049bb133111eb
+  ret xor z shr z 31
+end
+
+note Fast OM-2 rotr FIPS 180-4 SHA-256 block compression over ac_sw[0..15] -> ac_sh[0..7]
+fn ac_sha_iv to void
+  for j ulong 8
+    put ac_sh j get sh_k add j 64
+  end
+end
+
+fn ac_sha_expand to void
+  for t ulong 48
+    u = add t 16
+    w2 = get ac_sw sub u 2
+    x = xor xor rotr w2 17 rotr w2 19 shr w2 10
+    x = add x get ac_sw sub u 7
+    w15 = get ac_sw sub u 15
+    x = add x xor xor rotr w15 7 rotr w15 18 shr w15 3
+    put ac_sw u add x get ac_sw sub u 16
+  end
+end
+
+fn ac_sha_compress to void
+  ac_sha_expand
+  for j ulong 8
+    put ac_sv j get ac_sh j
+  end
+  for i ulong 64
+    e = get ac_sv 4
+    t1 = add get ac_sv 7 xor xor rotr e 6 rotr e 11 rotr e 25
+    t1 = add t1 xor and e get ac_sv 5 and not e get ac_sv 6
+    t1 = add t1 add get sh_k i get ac_sw i
+    a = get ac_sv 0
+    t2 = xor xor rotr a 2 rotr a 13 rotr a 22
+    m = xor and a get ac_sv 1 and a get ac_sv 2
+    m = xor m and get ac_sv 1 get ac_sv 2
+    t2 = add t2 m
+    put ac_sv 7 get ac_sv 6
+    put ac_sv 6 get ac_sv 5
+    put ac_sv 5 e
+    put ac_sv 4 add get ac_sv 3 t1
+    put ac_sv 3 get ac_sv 2
+    put ac_sv 2 get ac_sv 1
+    put ac_sv 1 a
+    put ac_sv 0 add t1 t2
+  end
+  for j ulong 8
+    put ac_sh j add get ac_sh j get ac_sv j
+  end
+end
+
+note Serialize canonical 55-byte policy leaf into ac_lb[0..54] (0x00 domain tag + fields LE)
+fn ac_put_u32le off ulong v ulong to void
+  put ac_lb off uchar and v 255
+  put ac_lb add off 1 uchar and shr v 8 255
+  put ac_lb add off 2 uchar and shr v 16 255
+  put ac_lb add off 3 uchar and shr v 24 255
+end
+
+fn ac_put_u64le off ulong v ulong to void
+  ac_put_u32le off and v 0xffffffff
+  ac_put_u32le add off 4 shr v 32
+end
+
+fn ac_pack_leaf idx ulong to void
+  put ac_lb 0 0
+  put ac_lb 1 uchar or shl get ac_tier idx 4 get ac_reg idx
+  put ac_lb 2 uchar or shl get ac_peril idx 4 get ac_stat idx
+  ac_put_u32le 3 get ac_ver idx
+  ac_put_u64le 7 ulong get ac_sum idx
+  ac_put_u64le 15 ulong get ac_ded idx
+  ac_put_u64le 23 ulong get ac_clm idx
+  ac_put_u64le 31 ulong get ac_prem idx
+  ac_put_u64le 39 ulong get ac_paid idx
+  ac_put_u64le 47 ulong get ac_res idx
+  put ac_lb 55 128
+  for j ulong 6
+    put ac_lb add 56 j 0
+  end
+  put ac_lb 62 1
+  put ac_lb 63 184
+end
+
+note Hash policy leaf idx (55 bytes = 1 SHA-256 block) into ac_tree[(65536+idx)*8 .. +7]
+fn ac_hash_leaf idx ulong to void
+  ac_pack_leaf idx
+  for w ulong 14
+    o = mul w 4
+    v0 = or shl uint get ac_lb o 24 shl uint get ac_lb add o 1 16
+    v1 = or shl uint get ac_lb add o 2 8 uint get ac_lb add o 3
+    put ac_sw w or v0 v1
+  end
+  put ac_sw 14 0
+  put ac_sw 15 440
+  ac_sha_iv
+  ac_sha_compress
+  base = mul add AC_N idx 8
+  for j ulong 8
+    put ac_tree add base j get ac_sh j
+  end
+end
+
+note Hash internal Merkle node p (1..65535): SHA256(0x01 || left[32] || right[32]) = 65 bytes
+fn ac_hash_node p ulong to void
+  lb = mul shl p 1 8
+  rb = add lb 8
+  put ac_sw 0 or 0x01000000 shr get ac_tree lb 8
+  for j ulong 7
+    a = get ac_tree add lb j
+    b = get ac_tree add lb add j 1
+    put ac_sw add j 1 or shl a 24 shr b 8
+  end
+  put ac_sw 8 or shl get ac_tree add lb 7 24 shr get ac_tree rb 8
+  for j ulong 7
+    a = get ac_tree add rb j
+    b = get ac_tree add rb add j 1
+    put ac_sw add j 9 or shl a 24 shr b 8
+  end
+  ac_sha_iv
+  ac_sha_compress
+  put ac_sw 0 or shl get ac_tree add rb 7 24 0x00800000
+  for j ulong 14
+    put ac_sw add j 1 0
+  end
+  put ac_sw 15 520
+  ac_sha_compress
+  pb = mul p 8
+  for j ulong 8
+    put ac_tree add pb j get ac_sh j
+  end
+end
+
+note Exact integer pricing & claims adjudication for policy idx (signed long = overflow trapped!)
+fn ac_calc_prem idx ulong to long
+  si = get ac_sum idx
+  base = div mul si get ac_trate get ac_tier idx 10000
+  areg = div mul base get ac_rload get ac_reg idx 10000
+  ret div mul areg get ac_pmult get ac_peril idx 10000
+end
+
+fn ac_calc_paid idx ulong to long
+  cl = get ac_clm idx
+  dd = get ac_ded idx
+  if le cl dd
+    ret 0
+  end
+  exc = sub cl dd
+  si = get ac_sum idx
+  if gt exc si
+    exc = si
+  end
+  ret div mul exc get ac_pcoin get ac_peril idx 10000
+end
+
+fn ac_price_policy idx ulong to void
+  st = get ac_stat idx
+  if eq st 0
+    put ac_prem idx 0
+    put ac_paid idx 0
+    put ac_res idx 0
+    put ac_exp idx 0
+    ret
+  end
+  prem = ac_calc_prem idx
+  paid = ac_calc_paid idx
+  ibnr = div mul prem get ac_tibnr get ac_tier idx 10000
+  cres = paid
+  if eq st 3
+    cres = add paid div mul paid 1000 10000
+  end
+  exp = sub get ac_sum idx get ac_ded idx
+  if lt exp 0
+    exp = 0
+  end
+  put ac_prem idx prem
+  put ac_paid idx paid
+  put ac_res idx add ibnr cres
+  put ac_exp idx exp
+end
+
+note Subtract policy idx cached contribution from portfolio aggregates (Exact Delta step 1)
+fn ac_delta_sub idx ulong to void
+  pr = get ac_prem idx
+  pd = get ac_paid idx
+  rs = get ac_res idx
+  ex = get ac_exp idx
+  put ac_tot 0 sub get ac_tot 0 pr
+  put ac_tot 1 sub get ac_tot 1 pd
+  put ac_tot 2 sub get ac_tot 2 rs
+  put ac_tot 3 sub get ac_tot 3 ex
+  st = get ac_stat idx
+  if ne st 0
+    put ac_tot 4 sub get ac_tot 4 1
+  end
+  if eq st 3
+    put ac_tot 5 sub get ac_tot 5 1
+  end
+  tr = get ac_tier idx
+  rg = get ac_reg idx
+  pe = get ac_peril idx
+  put ac_texp tr sub get ac_texp tr ex
+  put ac_tres tr sub get ac_tres tr rs
+  put ac_tprem tr sub get ac_tprem tr pr
+  put ac_rexp rg sub get ac_rexp rg ex
+  put ac_rres rg sub get ac_rres rg rs
+  put ac_pexp pe sub get ac_pexp pe ex
+end
+
+note Add policy idx cached contribution to portfolio aggregates (Exact Delta step 3)
+fn ac_delta_add idx ulong to void
+  pr = get ac_prem idx
+  pd = get ac_paid idx
+  rs = get ac_res idx
+  ex = get ac_exp idx
+  put ac_tot 0 add get ac_tot 0 pr
+  put ac_tot 1 add get ac_tot 1 pd
+  put ac_tot 2 add get ac_tot 2 rs
+  put ac_tot 3 add get ac_tot 3 ex
+  st = get ac_stat idx
+  if ne st 0
+    put ac_tot 4 add get ac_tot 4 1
+  end
+  if eq st 3
+    put ac_tot 5 add get ac_tot 5 1
+  end
+  tr = get ac_tier idx
+  rg = get ac_reg idx
+  pe = get ac_peril idx
+  put ac_texp tr add get ac_texp tr ex
+  put ac_tres tr add get ac_tres tr rs
+  put ac_tprem tr add get ac_tprem tr pr
+  put ac_rexp rg add get ac_rexp rg ex
+  put ac_rres rg add get ac_rres rg rs
+  put ac_pexp pe add get ac_pexp pe ex
+end
+
+note Clear all portfolio rollups before a full rescan
+fn ac_clear_rollups to void
+  for i ulong 6
+    put ac_tot i 0
+  end
+  for i ulong 8
+    put ac_texp i 0
+    put ac_tres i 0
+    put ac_tprem i 0
+    put ac_rexp i 0
+    put ac_rres i 0
+  end
+  for i ulong 4
+    put ac_pexp i 0
+  end
+end
+
+note Full Portfolio Rescan: re-price all 65,536 policies, rebuild all rollups & entire 131,071-node Merkle tree
+fn ac_full_rescan to void
+  ac_clear_rollups
+  for i ulong 65536
+    ac_price_policy i
+    ac_delta_add i
+    ac_hash_leaf i
+  end
+  p = ulong 65535
+  while gt p 0 bound 65536
+    ac_hash_node p
+    p = sub p 1
+  end
+end
+
+note Deterministic 65,536-policy portfolio genesis + initial full build
+fn ac_init_portfolio to void
+  ac_tables_init
+  ac_rng_seed AC_INIT_SEED
+  for i ulong 65536
+    r0 = ac_sm64
+    r1 = ac_sm64
+    put ac_tier i and r0 7
+    put ac_reg i and shr r0 3 7
+    put ac_peril i and shr r0 6 3
+    st = ulong 1
+    if eq and shr r0 8 31 0
+      st = 0
+    else
+      if eq and shr r0 13 15 0
+        st = 3
+      end
+    end
+    put ac_stat i st
+    put ac_ver i 1
+    si = add long 5000000 long and shr r0 17 268435455
+    dd = add long 50000 long and r1 2097151
+    put ac_sum i si
+    put ac_ded i dd
+    cl = long 0
+    if eq st 3
+      cl = add add dd 100000 long and shr r1 21 16777215
+    else
+      if eq st 1
+        if eq and shr r1 45 31 0
+          cl = add dd long and shr r1 21 1048575
+        end
+      end
+    end
+    put ac_clm i cl
+  end
+  ac_full_rescan
+end
+
+note Apply one deterministic policy mutation (renewal/claim/settlement/re-underwrite/lapse)
+fn ac_mutate_fields idx ulong r ulong to void
+  kind = and r 3
+  st = get ac_stat idx
+  if eq kind 0
+    if eq st 0
+      put ac_stat idx 1
+    end
+    put ac_sum idx add long 5000000 long and shr r 4 268435455
+    put ac_tier idx and shr r 32 7
+    put ac_ver idx add get ac_ver idx 1
+    ret
+  end
+  if eq kind 1
+    if ne st 0
+      put ac_stat idx 3
+      put ac_clm idx add add get ac_ded idx 50000 long and shr r 4 33554431
+      put ac_ver idx add get ac_ver idx 1
+    end
+    ret
+  end
+  if eq kind 2
+    if eq st 3
+      put ac_stat idx 1
+      put ac_clm idx div mul get ac_clm idx 85 100
+      put ac_ver idx add get ac_ver idx 1
+    else
+      if eq st 1
+        put ac_ded idx add long 50000 long and shr r 4 2097151
+        put ac_ver idx add get ac_ver idx 1
+      end
+    end
+    ret
+  end
+  if eq and shr r 4 15 0
+    put ac_stat idx 0
+    put ac_clm idx 0
+    put ac_ver idx add get ac_ver idx 1
+  else
+    if eq st 0
+      put ac_stat idx 1
+    end
+    put ac_reg idx and shr r 8 7
+    put ac_peril idx and shr r 11 3
+    put ac_ver idx add get ac_ver idx 1
+  end
+end
+
+note Mark leaf idx dirty for deduplicated incremental Merkle ascent
+fn ac_mark_dirty idx ulong to void
+  nd = add AC_N idx
+  if eq get ac_dmark nd 0
+    put ac_dmark nd 1
+    n = get ac_dlen 0
+    put ac_dq0 n nd
+    put ac_dlen 0 add n 1
+  end
+end
+
+note Commit incremental O(k log N) deduplicated SHA-256 Merkle ascent from ac_dq0
+fn ac_commit_merkle_delta to void
+  cnt = get ac_dlen 0
+  for i ulong cnt bound 65536
+    nd = get ac_dq0 i
+    put ac_dmark nd 0
+    ac_hash_leaf sub nd AC_N
+  end
+  src = ulong 0
+  for lvl ulong 16
+    nxt = ulong 0
+    if eq src 0
+      for i ulong cnt bound 65536
+        p = shr get ac_dq0 i 1
+        if eq get ac_dmark p 0
+          put ac_dmark p 1
+          put ac_dq1 nxt p
+          nxt = add nxt 1
+        end
+      end
+      for i ulong nxt bound 65536
+        p = get ac_dq1 i
+        put ac_dmark p 0
+        ac_hash_node p
+      end
+      src = 1
+    else
+      for i ulong cnt bound 65536
+        p = shr get ac_dq1 i 1
+        if eq get ac_dmark p 0
+          put ac_dmark p 1
+          put ac_dq0 nxt p
+          nxt = add nxt 1
+        end
+      end
+      for i ulong nxt bound 65536
+        p = get ac_dq0 i
+        put ac_dmark p 0
+        ac_hash_node p
+      end
+      src = 0
+    end
+    cnt = nxt
+  end
+  put ac_dlen 0 0
+end
+
+note Run one batch of k mutations using Exact Algebraic Delta + Incremental Merkle Root
+fn ac_run_batch_delta k ulong to void
+  put ac_dlen 0 0
+  for m ulong k bound 65536
+    r0 = ac_sm64
+    r1 = ac_sm64
+    idx = and r0 65535
+    ac_delta_sub idx
+    ac_mutate_fields idx r1
+    ac_price_policy idx
+    ac_delta_add idx
+    ac_mark_dirty idx
+  end
+  ac_commit_merkle_delta
+end
+
+note Run one batch of k mutations using Full Portfolio Rescan (baseline comparison)
+fn ac_run_batch_full k ulong to void
+  for m ulong k bound 65536
+    r0 = ac_sm64
+    r1 = ac_sm64
+    idx = and r0 65535
+    ac_mutate_fields idx r1
+  end
+  ac_full_rescan
+end
+
+note Pricing + Rollup ONLY (no SHA-256 Merkle) — isolates pure algebraic delta latency
+fn ac_run_batch_delta_nomerkle k ulong to void
+  for m ulong k bound 65536
+    r0 = ac_sm64
+    r1 = ac_sm64
+    idx = and r0 65535
+    ac_delta_sub idx
+    ac_mutate_fields idx r1
+    ac_price_policy idx
+    ac_delta_add idx
+  end
+end
+
+fn ac_run_batch_full_nomerkle k ulong to void
+  for m ulong k bound 65536
+    r0 = ac_sm64
+    r1 = ac_sm64
+    idx = and r0 65535
+    ac_mutate_fields idx r1
+  end
+  ac_clear_rollups
+  for i ulong 65536
+    ac_price_policy i
+    ac_delta_add i
+  end
+end
+
+note Exact Top-500 Min-Heap sift-down for O(M) exact 99.5% VaR & Tail-VaR
+fn ac_heap_sift pos ulong to void
+  i = pos
+  v = get ac_heap i
+  more = true
+  while more bound 16
+    l = add shl i 1 1
+    if ge l AC_HEAP_K
+      more = false
+    else
+      sm = l
+      sv = get ac_heap l
+      r = add l 1
+      if lt r AC_HEAP_K
+        rv = get ac_heap r
+        if lt rv sv
+          sm = r
+          sv = rv
+        end
+      end
+      if lt sv v
+        put ac_heap i sv
+        i = sm
+      else
+        more = false
+      end
+    end
+  end
+  put ac_heap i v
+end
+
+note Build initial min-heap over ac_heap[0..499]
+fn ac_heap_build to void
+  i = ulong 250
+  while gt i 0 bound 256
+    i = sub i 1
+    ac_heap_sift i
+  end
+end
+
+note Compute single deterministic integer Solvency II Monte Carlo trial loss
+fn ac_mc_cat1 r1 ulong to long
+  rg = and shr r1 10 7
+  sv1 = long and shr r1 13 65535
+  cb1 = add long 120 div long 983040 sub long 65792 sv1
+  if gt cb1 4500
+    cb1 = 4500
+  end
+  ret div mul get ac_rexp rg cb1 10000
+end
+
+fn ac_mc_cat2 r1 ulong to long
+  hi = shr r1 32
+  pe = and shr hi 10 3
+  sv2 = long and shr hi 12 65535
+  cb2 = add long 80 div long 573440 sub long 65920 sv2
+  if gt cb2 2500
+    cb2 = 2500
+  end
+  ret div mul get ac_pexp pe cb2 10000
+end
+
+fn ac_mc_one_trial battr long tres long to long
+  r0 = ac_sm64
+  r1 = ac_sm64
+  usum = add and r0 65535 and shr r0 16 65535
+  usum = add usum add and shr r0 32 65535 and shr r0 48 65535
+  mbps = add long 6500 div mul long usum 7000 262140
+  tot = add tres div mul battr mbps 10000
+  if lt and r1 1023 102
+    tot = add tot ac_mc_cat1 r1
+  end
+  if lt and shr r1 32 1023 51
+    tot = add tot ac_mc_cat2 r1
+  end
+  ret tot
+end
+
+note Run 100,000 exact SplitMix64 integer Solvency II Monte Carlo trials seeded from Merkle root
+fn ac_run_solvency_mc to void
+  w0 = ulong get ac_tree 8
+  w1 = ulong get ac_tree 9
+  seed = xor or shl w0 32 w1 AC_MC_SALT
+  ac_rng_seed seed
+  battr = div mul get ac_tot 0 6200 10000
+  tres = get ac_tot 2
+  sumall = long 0
+  for t ulong 500
+    ls = ac_mc_one_trial battr tres
+    sumall = add sumall ls
+    put ac_heap t ls
+  end
+  ac_heap_build
+  for t ulong 99500
+    ls = ac_mc_one_trial battr tres
+    sumall = add sumall ls
+    if gt ls get ac_heap 0
+      put ac_heap 0 ls
+      ac_heap_sift 0
+    end
+  end
+  tsum = long 0
+  mloss = long 0
+  for k ulong 500
+    v = get ac_heap k
+    tsum = add tsum v
+    if gt v mloss
+      mloss = v
+    end
+  end
+  meanl = div sumall 100000
+  var995 = get ac_heap 0
+  put ac_mcres 0 meanl
+  put ac_mcres 1 var995
+  put ac_mcres 2 div tsum 500
+  put ac_mcres 3 sub var995 meanl
+  put ac_mcres 4 mloss
+  put ac_mcres 5 tsum
+end
+
+note Printing helpers (exact decimal & 64-hex Merkle root)
+fn ac_print_u64 v ulong to void
+  if eq v 0
+    put ac_pbuf 0 48
+    ign = write 1 ac_pbuf 0 1
+    ret
+  end
+  p = ulong 32
+  n = v
+  while gt n 0 bound 32
+    p = sub p 1
+    put ac_pbuf p uchar add 48 rem n 10
+    n = div n 10
+  end
+  ign = write 1 ac_pbuf p sub 32 p
+end
+
+fn ac_print_i64 v long to void
+  if lt v 0
+    put ac_pbuf 0 45
+    ign = write 1 ac_pbuf 0 1
+    ac_print_u64 ulong neg v
+    ret
+  end
+  ac_print_u64 ulong v
+end
+
+fn ac_print_root to void
+  for j ulong 8
+    w = get ac_tree add 8 j
+    for q ulong 8
+      s = uint mul sub 7 q 4
+      nib = and shr w s 15
+      put ac_pbuf add mul j 8 q sh_hexd nib
+    end
+  end
+  ign = write 1 ac_pbuf 0 64
+end

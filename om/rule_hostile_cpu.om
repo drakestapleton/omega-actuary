@@ -1,0 +1,15 @@
+note SPDX-License-Identifier: Apache-2.0
+note om/rule_hostile_cpu.om: Hostile CPU-exhaustion DoS underwriting rule.
+note Under execpure, killed by Linux kernel SIGXCPU (signal 24) via prlimit64 CPU ceiling.
+om2
+
+global hc_acc ulong 1
+
+fn main to int
+  for i ulong 999999
+    for j ulong 999999
+      put hc_acc 0 add get hc_acc 0 xor i j
+    end
+  end
+  ret 81
+end

@@ -1,0 +1,271 @@
+note SPDX-License-Identifier: Apache-2.0
+note om/actuary_bench.om: Pure seeded OM-2 head-to-head benchmark driver.
+note Runs 100 batches of 5% (3,277) and 1% (656) policy mutations for both
+note Exact Algebraic Delta + Incremental Merkle Root AND Full Portfolio Rescan,
+note verifies 100% bit-exact parity between Delta and Full-Scan, and runs
+note 100,000-trial deterministic Solvency II Integer Monte Carlo.
+
+global ab_droot uint 8
+global ab_dtot long 6
+global ab_dtexp long 8
+global ab_drexp long 8
+global ab_dpexp long 4
+global ab_ns ulong 8
+
+text t_nl "\n"
+text t_hdr "OMEGA_ACTUARY_BENCH_V1\n"
+text t_init_ns "init_full_ns="
+text t_d5_ns "delta_5pct_100b_ns="
+text t_f5_ns "full_5pct_100b_ns="
+text t_d1_ns "delta_1pct_100b_ns="
+text t_f1_ns "full_1pct_100b_ns="
+text t_d5nm_ns "delta_5pct_nomerkle_100b_ns="
+text t_f5nm_ns "full_5pct_nomerkle_100b_ns="
+text t_mc_ns "mc_100k_ns="
+text t_prem "total_prem_cents="
+text t_paid "total_paid_cents="
+text t_res "total_res_cents="
+text t_exp "total_exp_cents="
+text t_act "active_policies="
+text t_ocl "open_claims="
+text t_lr "loss_ratio_bps="
+text t_root5 "merkle_root_5pct="
+text t_root1 "merkle_root_1pct="
+text t_par5 "parity_delta_vs_full_5pct="
+text t_par1 "parity_delta_vs_full_1pct="
+text t_mean "mc_mean_loss_cents="
+text t_var "mc_var_99_5_cents="
+text t_tvar "mc_tvar_99_5_cents="
+text t_scr "mc_scr_99_5_cents="
+text t_max "mc_max_loss_cents="
+text t_tsum "mc_tail_sum_cents="
+text t_pass "EXACT_PASS\n"
+text t_fail "MISMATCH_FAIL\n"
+
+fn ab_save_state to void
+  for j ulong 8
+    put ab_droot j get ac_tree add 8 j
+    put ab_dtexp j get ac_texp j
+    put ab_drexp j get ac_rexp j
+  end
+  for j ulong 6
+    put ab_dtot j get ac_tot j
+  end
+  for j ulong 4
+    put ab_dpexp j get ac_pexp j
+  end
+end
+
+fn ab_check_parity to bool
+  for j ulong 8
+    if ne get ab_droot j get ac_tree add 8 j
+      ret false
+    end
+    if ne get ab_dtexp j get ac_texp j
+      ret false
+    end
+    if ne get ab_drexp j get ac_rexp j
+      ret false
+    end
+  end
+  for j ulong 6
+    if ne get ab_dtot j get ac_tot j
+      ret false
+    end
+  end
+  for j ulong 4
+    if ne get ab_dpexp j get ac_pexp j
+      ret false
+    end
+  end
+  ret true
+end
+
+fn ab_run_delta_series muts ulong to ulong
+  ac_rng_seed AC_MUT_SEED
+  t0 = monons
+  for b ulong 100
+    ac_run_batch_delta muts
+  end
+  t1 = monons
+  ret ulong sub t1 t0
+end
+
+fn ab_run_full_series muts ulong to ulong
+  ac_rng_seed AC_MUT_SEED
+  t0 = monons
+  for b ulong 100
+    ac_run_batch_full muts
+  end
+  t1 = monons
+  ret ulong sub t1 t0
+end
+
+fn ab_run_delta_nm_series muts ulong to ulong
+  ac_rng_seed AC_MUT_SEED
+  t0 = monons
+  for b ulong 100
+    ac_run_batch_delta_nomerkle muts
+  end
+  t1 = monons
+  ret ulong sub t1 t0
+end
+
+fn ab_run_full_nm_series muts ulong to ulong
+  ac_rng_seed AC_MUT_SEED
+  t0 = monons
+  for b ulong 100
+    ac_run_batch_full_nomerkle muts
+  end
+  t1 = monons
+  ret ulong sub t1 t0
+end
+
+fn ab_print_5pct_summary to void
+  ign = write 1 t_init_ns 0 len t_init_ns
+  ac_print_u64 get ab_ns 0
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_d5_ns 0 len t_d5_ns
+  ac_print_u64 get ab_ns 1
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_prem 0 len t_prem
+  ac_print_i64 get ac_tot 0
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_paid 0 len t_paid
+  ac_print_i64 get ac_tot 1
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_res 0 len t_res
+  ac_print_i64 get ac_tot 2
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_exp 0 len t_exp
+  ac_print_i64 get ac_tot 3
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_act 0 len t_act
+  ac_print_i64 get ac_tot 4
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_ocl 0 len t_ocl
+  ac_print_i64 get ac_tot 5
+  ign = write 1 t_nl 0 len t_nl
+
+  lr = div mul get ac_tot 1 10000 get ac_tot 0
+  ign = write 1 t_lr 0 len t_lr
+  ac_print_i64 lr
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_root5 0 len t_root5
+  ac_print_root
+  ign = write 1 t_nl 0 len t_nl
+end
+
+fn ab_print_mc_summary to void
+  ign = write 1 t_mc_ns 0 len t_mc_ns
+  ac_print_u64 get ab_ns 5
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_mean 0 len t_mean
+  ac_print_i64 get ac_mcres 0
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_var 0 len t_var
+  ac_print_i64 get ac_mcres 1
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_tvar 0 len t_tvar
+  ac_print_i64 get ac_mcres 2
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_scr 0 len t_scr
+  ac_print_i64 get ac_mcres 3
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_max 0 len t_max
+  ac_print_i64 get ac_mcres 4
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_tsum 0 len t_tsum
+  ac_print_i64 get ac_mcres 5
+  ign = write 1 t_nl 0 len t_nl
+end
+
+fn main to int
+  ign = write 1 t_hdr 0 len t_hdr
+
+  t0 = monons
+  ac_init_portfolio
+  put ab_ns 0 ulong sub monons t0
+
+  put ab_ns 1 ab_run_delta_series AC_MUT5
+  ab_save_state
+
+  t0 = monons
+  ac_run_solvency_mc
+  put ab_ns 5 ulong sub monons t0
+
+  ab_print_5pct_summary
+
+  ac_init_portfolio
+  put ab_ns 2 ab_run_full_series AC_MUT5
+  ok = ab_check_parity
+
+  ign = write 1 t_f5_ns 0 len t_f5_ns
+  ac_print_u64 get ab_ns 2
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_par5 0 len t_par5
+  if ok
+    ign = write 1 t_pass 0 len t_pass
+  else
+    ign = write 1 t_fail 0 len t_fail
+    ret 2
+  end
+
+  ac_init_portfolio
+  put ab_ns 3 ab_run_delta_series AC_MUT1
+  ab_save_state
+
+  ign = write 1 t_d1_ns 0 len t_d1_ns
+  ac_print_u64 get ab_ns 3
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_root1 0 len t_root1
+  ac_print_root
+  ign = write 1 t_nl 0 len t_nl
+
+  ac_init_portfolio
+  put ab_ns 4 ab_run_full_series AC_MUT1
+  ok = ab_check_parity
+
+  ign = write 1 t_f1_ns 0 len t_f1_ns
+  ac_print_u64 get ab_ns 4
+  ign = write 1 t_nl 0 len t_nl
+
+  ign = write 1 t_par1 0 len t_par1
+  if ok
+    ign = write 1 t_pass 0 len t_pass
+  else
+    ign = write 1 t_fail 0 len t_fail
+    ret 3
+  end
+
+  ac_init_portfolio
+  put ab_ns 6 ab_run_delta_nm_series AC_MUT5
+  ign = write 1 t_d5nm_ns 0 len t_d5nm_ns
+  ac_print_u64 get ab_ns 6
+  ign = write 1 t_nl 0 len t_nl
+
+  ac_init_portfolio
+  put ab_ns 7 ab_run_full_nm_series AC_MUT5
+  ign = write 1 t_f5nm_ns 0 len t_f5nm_ns
+  ac_print_u64 get ab_ns 7
+  ign = write 1 t_nl 0 len t_nl
+
+  ab_print_mc_summary
+  ret 0
+end

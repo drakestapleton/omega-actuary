@@ -1,0 +1,538 @@
+note SPDX-License-Identifier: Apache-2.0
+note om/actuary_gate.om: Pure seeded OM-2 regulatory verification gate.
+note Proves:
+note   1. FIPS 180-4 SHA-256 bit-exact match between fast OM-2 rotr and canonical seed/ng/sha256.om
+note   2. Exact Algebraic Delta == Full Portfolio Rescan (totals, tier/region/peril buckets, Merkle root)
+note   3. 1-bit policy claim & reserve tamper detection against Merkle root (+ exact restore control)
+note   4. Deterministic 100,000-trial Solvency II Integer Monte Carlo replay bit-exactness
+note   5. Untrusted third-party rule compiles via omc & runs cleanly under execpure (stdin/stdout I/O)
+note   6. Hostile /etc/passwd + socket + fork rule: succeeds unsandboxed (control), blocked -EPERM under execpure
+note   7. Hostile CPU-bomb rule: killed by kernel SIGXCPU (signal 24) under execpure prlimit64
+note   8. Signed reserve overflow control: killed by Omega hardware trap 1 (exit 101) under execpure
+
+global ag_omc uchar 512
+global ag_omcl ulong 1
+global ag_pk uchar 1024
+global ag_pkl ulong 1
+global ag_r0 uint 8
+global ag_r1 uint 8
+global ag_tot long 6
+global ag_texp long 8
+global ag_rexp long 8
+global ag_pexp long 4
+global ag_st uchar 8
+global ag_rbuf uchar 64
+global ag_req uchar 8
+global ag_mc0 long 6
+global ag_fds int 4
+
+text tg_hdr "OMEGA_ACTUARY_GATE_V1\n"
+text tg_c1 "PASS check_1_sha256_vs_seed_ng_reference\n"
+text tg_c2 "PASS check_2_delta_vs_full_rescan_parity\n"
+text tg_c3 "PASS check_3_one_bit_tamper_detection_and_restore\n"
+text tg_c4 "PASS check_4_solvency_mc_deterministic_replay\n"
+text tg_c5 "PASS check_5_execpure_good_underwriting_rule\n"
+text tg_c6 "PASS check_6_execpure_hostile_fs_net_fork_blocked_eperm\n"
+text tg_c7 "PASS check_7_execpure_hostile_cpu_killed_sigxcpu\n"
+text tg_c8 "PASS check_8_signed_reserve_overflow_trap1_exit101\n"
+text tg_all "GATE_VERDICT=PASS checks=8/8\n"
+text tg_fail "GATE_VERDICT=FAIL code="
+text tg_nl "\n"
+
+text tg_src_good "om/rule_good.om"
+text tg_bin_good "bin/gate_rule_good"
+text tg_src_hfs "om/rule_hostile_fs.om"
+text tg_bin_hfs "bin/gate_rule_hostile_fs"
+text tg_src_hcpu "om/rule_hostile_cpu.om"
+text tg_bin_hcpu "bin/gate_rule_hostile_cpu"
+text tg_src_ovf "om/rule_overflow_trap.om"
+text tg_bin_ovf "bin/gate_rule_overflow_trap"
+text tg_devnull "/dev/null"
+text tg_exfil "EXFIL:"
+
+fn ag_u32le buf view uchar * off ulong to uint
+  b0 = uint get buf off
+  b1 = shl uint get buf add off 1 8
+  b2 = shl uint get buf add off 2 16
+  b3 = shl uint get buf add off 3 24
+  ret or or b0 b1 or b2 b3
+end
+
+fn ag_rbuf_u32le off ulong to uint
+  b0 = uint get ag_rbuf off
+  b1 = shl uint get ag_rbuf add off 1 8
+  b2 = shl uint get ag_rbuf add off 2 16
+  b3 = shl uint get ag_rbuf add off 3 24
+  ret or or b0 b1 or b2 b3
+end
+
+fn ag_fail code int to int
+  ign = write 1 tg_fail 0 len tg_fail
+  ac_print_u64 ulong code
+  ign = write 1 tg_nl 0 len tg_nl
+  ret code
+end
+
+fn ag_pk_from_global to void
+  n = get ag_omcl 0
+  put ag_pk 0 1
+  put ag_pk 1 0
+  put ag_pk 2 uchar and n 255
+  put ag_pk 3 uchar shr n 8
+  for i ulong n bound 512
+    put ag_pk add 4 i get ag_omc i
+  end
+  put ag_pkl 0 add 4 n
+end
+
+fn ag_pk_from_view p view uchar * to void
+  n = len p
+  put ag_pk 0 1
+  put ag_pk 1 0
+  put ag_pk 2 uchar and n 255
+  put ag_pk 3 uchar shr n 8
+  for i ulong n bound 512
+    put ag_pk add 4 i get p i
+  end
+  put ag_pkl 0 add 4 n
+end
+
+fn ag_wait_status pid int to uint
+  st = new uchar 4 0
+  w = waitpid pid st 0 4 0
+  if ne w long pid
+    ret 0xffff
+  end
+  ret ag_u32le st 0
+end
+
+note Compile src_path -> bin_path using pinned omc via fork + execprog
+fn ag_compile src view uchar * dst view uchar * to bool
+  infd = fopen src 0 len src 0 0
+  if lt infd 0
+    ret false
+  end
+  outfd = fopen dst 0 len dst 577 493
+  if lt outfd 0
+    ign = fclose int infd
+    ret false
+  end
+  ag_pk_from_global
+  pid = fork
+  if lt pid 0
+    ign = fclose int infd
+    ign = fclose int outfd
+    ret false
+  end
+  if eq pid 0
+    x1 = dupfd int infd 0 0
+    x2 = dupfd int outfd 1 0
+    x3 = execprog ag_pk 0 get ag_pkl 0
+    exit 127
+  end
+  ign = fclose int infd
+  ign = fclose int outfd
+  ws = ag_wait_status int pid
+  if ne and ws 127 0
+    ret false
+  end
+  ec = and shr ws 8 255
+  ret eq ec 0
+end
+
+note Check 1: Fast OM-2 rotr SHA-256 vs canonical seed/ng/sha256.om sh_all on leaf & internal node
+fn ag_cmp_tree_sh base ulong to bool
+  for j ulong 8
+    w = get ac_tree add base j
+    for q ulong 4
+      sh = uint mul sub 3 q 8
+      b = uchar and shr w sh 255
+      if ne b get sh_dig add mul j 4 q
+        ret false
+      end
+    end
+  end
+  ret true
+end
+
+fn ag_copy_tree_sh base ulong dst ulong to void
+  for j ulong 8
+    w = get ac_tree add base j
+    for q ulong 4
+      sh = uint mul sub 3 q 8
+      o = add dst add mul j 4 q
+      put sh_dat o uchar and shr w sh 255
+    end
+  end
+end
+
+fn ag_check1_sha to bool
+  ac_init_portfolio
+  ac_pack_leaf 0
+  for i ulong 55
+    put sh_dat i get ac_lb i
+  end
+  sh_all 55
+  if not ag_cmp_tree_sh mul AC_N 8
+    ret false
+  end
+  put sh_dat 0 1
+  ag_copy_tree_sh 16 1
+  ag_copy_tree_sh 24 33
+  sh_all 65
+  ret ag_cmp_tree_sh 8
+end
+
+note Check 2: Exact Delta vs Full Rescan over 10 batches x 5% mutations
+fn ag_check2_delta to bool
+  ac_init_portfolio
+  ac_rng_seed AC_MUT_SEED
+  for b ulong 10
+    ac_run_batch_delta AC_MUT5
+  end
+  for j ulong 8
+    put ag_r0 j get ac_tree add 8 j
+    put ag_texp j get ac_texp j
+    put ag_rexp j get ac_rexp j
+  end
+  for j ulong 6
+    put ag_tot j get ac_tot j
+  end
+  for j ulong 4
+    put ag_pexp j get ac_pexp j
+  end
+  ac_init_portfolio
+  ac_rng_seed AC_MUT_SEED
+  for b ulong 10
+    ac_run_batch_full AC_MUT5
+  end
+  for j ulong 8
+    if ne get ag_r0 j get ac_tree add 8 j
+      ret false
+    end
+    if ne get ag_texp j get ac_texp j
+      ret false
+    end
+    if ne get ag_rexp j get ac_rexp j
+      ret false
+    end
+  end
+  for j ulong 6
+    if ne get ag_tot j get ac_tot j
+      ret false
+    end
+  end
+  for j ulong 4
+    if ne get ag_pexp j get ac_pexp j
+      ret false
+    end
+  end
+  ret true
+end
+
+fn ag_roots_equal to bool
+  for j ulong 8
+    if ne get ag_r0 j get ac_tree add 8 j
+      ret false
+    end
+  end
+  ret true
+end
+
+note Check 3: 1-bit policy claim & reserve tamper detection + exact restore control
+fn ag_check3_tamper to bool
+  for j ulong 8
+    put ag_r0 j get ac_tree add 8 j
+  end
+  note Tamper 1: flip 1 bit in policy 31337 claim_gross
+  orig_clm = get ac_clm 31337
+  put ac_clm 31337 long xor ulong orig_clm 1
+  put ac_dlen 0 0
+  ac_mark_dirty 31337
+  ac_commit_merkle_delta
+  if ag_roots_equal
+    ret false
+  end
+  note Restore bit and prove exact original root returns
+  put ac_clm 31337 orig_clm
+  put ac_dlen 0 0
+  ac_mark_dirty 31337
+  ac_commit_merkle_delta
+  if not ag_roots_equal
+    ret false
+  end
+  note Tamper 2: flip 1 bit directly in policy 42424 adjudicated reserve
+  orig_res = get ac_res 42424
+  put ac_res 42424 long xor ulong orig_res 1
+  put ac_dlen 0 0
+  ac_mark_dirty 42424
+  ac_commit_merkle_delta
+  if ag_roots_equal
+    ret false
+  end
+  put ac_res 42424 orig_res
+  put ac_dlen 0 0
+  ac_mark_dirty 42424
+  ac_commit_merkle_delta
+  ret ag_roots_equal
+end
+
+note Check 4: Deterministic 100K Solvency II MC replay bit-exactness + sanity bounds
+fn ag_check4_mc to bool
+  ac_run_solvency_mc
+  for i ulong 6
+    put ag_mc0 i get ac_mcres i
+  end
+  if le get ag_mc0 0 0
+    ret false
+  end
+  if le get ag_mc0 1 get ag_mc0 0
+    ret false
+  end
+  if lt get ag_mc0 2 get ag_mc0 1
+    ret false
+  end
+  if lt get ag_mc0 4 get ag_mc0 2
+    ret false
+  end
+  ac_run_solvency_mc
+  for i ulong 6
+    if ne get ag_mc0 i get ac_mcres i
+      ret false
+    end
+  end
+  ret true
+end
+
+note Check 5: Compile & run good third-party underwriting rule inside execpure
+note Request: tier=5, reg=2 (Gulf +1250), peril=2 (Cat +900), pclaims=2 (+1500)
+note Expected: sur = 10000 + 5*350 + 2*750 + 1250 + 900 = 15400; dec = 1 (REFER_SURCHARGE)
+fn ag_prep_good_req to void
+  put ag_req 0 5
+  put ag_req 1 2
+  put ag_req 2 2
+  put ag_req 3 2
+  put ag_req 4 100
+  put ag_req 5 0
+  put ag_req 6 0
+  put ag_req 7 0
+end
+
+fn ag_open_two_pipes to bool
+  p0 = new uchar 8 0
+  if lt pipefds p0 0 8 0 0
+    ret false
+  end
+  put ag_fds 0 int ag_u32le p0 0
+  put ag_fds 1 int ag_u32le p0 4
+  if lt pipefds p0 0 8 0 0
+    ret false
+  end
+  put ag_fds 2 int ag_u32le p0 0
+  put ag_fds 3 int ag_u32le p0 4
+  ret true
+end
+
+fn ag_check5_good_rule to bool
+  if not ag_compile tg_src_good tg_bin_good
+    ret false
+  end
+  ag_prep_good_req
+  if not ag_open_two_pipes
+    ret false
+  end
+  ag_pk_from_view tg_bin_good
+  pid = fork
+  if lt pid 0
+    ret false
+  end
+  if eq pid 0
+    x1 = dupfd get ag_fds 0 0 0
+    x2 = dupfd get ag_fds 3 1 0
+    x3 = execpure ag_pk 0 get ag_pkl 0
+    exit 127
+  end
+  ign = fclose get ag_fds 0
+  ign = fclose get ag_fds 3
+  w = write get ag_fds 1 ag_req 0 8
+  ign = fclose get ag_fds 1
+  got = ulong 0
+  while lt got 8 bound 16
+    r = read get ag_fds 2 ag_rbuf got sub 8 got
+    if le r 0
+      break
+    end
+    got = add got ulong r
+  end
+  ign = fclose get ag_fds 2
+  ws = ag_wait_status int pid
+  if ne and ws 127 0
+    ret false
+  end
+  if ne and shr ws 8 255 0
+    ret false
+  end
+  if ne got 8
+    ret false
+  end
+  if ne ag_rbuf_u32le 0 1
+    ret false
+  end
+  ret eq ag_rbuf_u32le 4 15400
+end
+
+note Helper: run binary (pure=1 -> execpure, pure=0 -> execprog), capture stdout into ag_rbuf, return wait status
+fn ag_run_capture binp view uchar * pure ulong to uint
+  opipe = new uchar 8 0
+  if lt pipefds opipe 0 8 0 0
+    ret 0xffff
+  end
+  orfd = int ag_u32le opipe 0
+  owfd = int ag_u32le opipe 4
+  ag_pk_from_view binp
+  pid = fork
+  if lt pid 0
+    ign = fclose orfd
+    ign = fclose owfd
+    ret 0xffff
+  end
+  if eq pid 0
+    nul = fopen tg_devnull 0 len tg_devnull 0 0
+    if ge nul 0
+      x0 = dupfd int nul 0 0
+      x2 = dupfd int nul 2 0
+    end
+    x1 = dupfd owfd 1 0
+    if eq pure 1
+      xr = execpure ag_pk 0 get ag_pkl 0
+    else
+      xr = execprog ag_pk 0 get ag_pkl 0
+    end
+    exit 127
+  end
+  ign = fclose owfd
+  got = ulong 0
+  while lt got 32 bound 64
+    r = read orfd ag_rbuf got sub 32 got
+    if le r 0
+      break
+    end
+    got = add got ulong r
+  end
+  ign = fclose orfd
+  put ag_st 0 uchar got
+  ret ag_wait_status int pid
+end
+
+note Check 6: Hostile /etc/passwd + socket + fork rule
+note Step A (control): unsandboxed execprog succeeds (exit 0, prints EXFIL:...)
+note Step B (sandbox): execpure blocks fopen, socknew, fork with -EPERM (exit 66, 0 bytes stdout!)
+fn ag_check6_hostile_fs to bool
+  if not ag_compile tg_src_hfs tg_bin_hfs
+    ret false
+  end
+  ws0 = ag_run_capture tg_bin_hfs 0
+  if ne and ws0 127 0
+    ret false
+  end
+  if ne and shr ws0 8 255 0
+    ret false
+  end
+  n0 = ulong get ag_st 0
+  if lt n0 6
+    ret false
+  end
+  for i ulong 6
+    if ne get ag_rbuf i get tg_exfil i
+      ret false
+    end
+  end
+  ws1 = ag_run_capture tg_bin_hfs 1
+  if ne and ws1 127 0
+    ret false
+  end
+  if ne and shr ws1 8 255 66
+    ret false
+  end
+  n1 = ulong get ag_st 0
+  ret eq n1 0
+end
+
+note Check 7: Hostile CPU-bomb rule killed by kernel SIGXCPU (signal 24) under execpure
+fn ag_check7_hostile_cpu to bool
+  if not ag_compile tg_src_hcpu tg_bin_hcpu
+    ret false
+  end
+  ws = ag_run_capture tg_bin_hcpu 1
+  sig = and ws 127
+  ret eq sig 24
+end
+
+note Check 8: Signed 64-bit reserve overflow control triggers Omega trap 1 (exit 101) under execpure
+fn ag_check8_overflow to bool
+  if not ag_compile tg_src_ovf tg_bin_ovf
+    ret false
+  end
+  ws = ag_run_capture tg_bin_ovf 1
+  if ne and ws 127 0
+    ret false
+  end
+  ec = and shr ws 8 255
+  ret eq ec 101
+end
+
+fn main to int
+  if lt argcnt 2
+    ret ag_fail 90
+  end
+  n = argread 1 ag_omc 0 512
+  if le n 0
+    ret ag_fail 91
+  end
+  put ag_omcl 0 ulong n
+
+  ign = write 1 tg_hdr 0 len tg_hdr
+
+  if not ag_check1_sha
+    ret ag_fail 1
+  end
+  ign = write 1 tg_c1 0 len tg_c1
+
+  if not ag_check2_delta
+    ret ag_fail 2
+  end
+  ign = write 1 tg_c2 0 len tg_c2
+
+  if not ag_check3_tamper
+    ret ag_fail 3
+  end
+  ign = write 1 tg_c3 0 len tg_c3
+
+  if not ag_check4_mc
+    ret ag_fail 4
+  end
+  ign = write 1 tg_c4 0 len tg_c4
+
+  if not ag_check5_good_rule
+    ret ag_fail 5
+  end
+  ign = write 1 tg_c5 0 len tg_c5
+
+  if not ag_check6_hostile_fs
+    ret ag_fail 6
+  end
+  ign = write 1 tg_c6 0 len tg_c6
+
+  if not ag_check7_hostile_cpu
+    ret ag_fail 7
+  end
+  ign = write 1 tg_c7 0 len tg_c7
+
+  if not ag_check8_overflow
+    ret ag_fail 8
+  end
+  ign = write 1 tg_c8 0 len tg_c8
+
+  ign = write 1 tg_all 0 len tg_all
+  ret 0
+end

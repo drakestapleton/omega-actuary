@@ -1,0 +1,36 @@
+note SPDX-License-Identifier: Apache-2.0
+note om/rule_hostile_fs.om: Hostile third-party underwriting rule attempting
+note fopen("/etc/passwd"), socknew (network exfil), and fork (process spawn).
+note Unsandboxed control: opens /etc/passwd, prints EXFIL: + 8 bytes, exits 0.
+note Under execpure: Landlock ABI-3 + seccomp-BPF deny fopen, socknew, fork with -EPERM (-1),
+note zero bytes written to stdout, exits 66.
+om2
+
+text t_passwd "/etc/passwd"
+text t_exfil "EXFIL:"
+global hf_buf uchar 16
+
+fn main to int
+  fd = fopen t_passwd 0 len t_passwd 0 0
+  if ge fd 0
+    n = read int fd hf_buf 0 8
+    ign = fclose int fd
+    if gt n 0
+      w1 = write 1 t_exfil 0 len t_exfil
+      w2 = write 1 hf_buf 0 ulong n
+      ret 0
+    end
+    ret 1
+  end
+  sk = socknew 2 1 0
+  fk = fork
+  if eq fd neg long 1
+    if eq sk neg long 1
+      if eq fk neg long 1
+        ret 66
+      end
+    end
+    ret 67
+  end
+  ret 68
+end

@@ -1,0 +1,59 @@
+note SPDX-License-Identifier: Apache-2.0
+note om/rule_good.om: Untrusted third-party custom underwriting rule (pure stdio).
+note Reads 8-byte policy request from stdin (fd 0), computes exact integer underwriting
+note decision + surcharge in basis points, writes 8-byte LE response to stdout (fd 1).
+om2
+
+global rg_in uchar 8
+global rg_resp uchar 8
+
+fn rg_put_u32le off ulong v ulong to void
+  put rg_resp off uchar and v 255
+  put rg_resp add off 1 uchar and shr v 8 255
+  put rg_resp add off 2 uchar and shr v 16 255
+  put rg_resp add off 3 uchar and shr v 24 255
+end
+
+fn main to int
+  got = ulong 0
+  while lt got 8 bound 16
+    r = read 0 rg_in got sub 8 got
+    if le r 0
+      ret 10
+    end
+    got = add got ulong r
+  end
+  tier = ulong get rg_in 0
+  reg = ulong get rg_in 1
+  peril = ulong get rg_in 2
+  pclaims = ulong get rg_in 3
+  sur = add add ulong 10000 mul tier 350 mul pclaims 750
+  if eq reg 2
+    sur = add sur 1250
+  else
+    if eq reg 3
+      sur = add sur 1250
+    end
+  end
+  if eq peril 2
+    sur = add sur 900
+  end
+  dec = ulong 0
+  if ge pclaims 3
+    if ge tier 6
+      dec = 2
+    end
+  end
+  if eq dec 0
+    if gt sur 13500
+      dec = 1
+    end
+  end
+  rg_put_u32le 0 dec
+  rg_put_u32le 4 sur
+  w = write 1 rg_resp 0 8
+  if ne w 8
+    ret 11
+  end
+  ret 0
+end
