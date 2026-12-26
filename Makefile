@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 OMC_BIN ?= $(HOME)/canon/omega-mv/seed/out/omc
 CC      := gcc
 CFLAGS  ?= -O3 -mcpu=native -Wall -Wextra -Werror

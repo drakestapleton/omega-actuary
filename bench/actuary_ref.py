@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """bench/actuary_ref.py: Python 3 actuarial reference baseline (hashlib.sha256 + heapq).
 Bit-for-bit identical pricing, claims adjudication, Merkle root, and 100K Solvency II MC.
 Also cross-checks the Top-500 min-heap against full sorted() on all 100,000 trials.

@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note om/rule_good.om: Untrusted third-party custom underwriting rule (pure stdio).
 note Reads 8-byte policy request from stdin (fd 0), computes exact integer underwriting
 note decision + surcharge in basis points, writes 8-byte LE response to stdout (fd 1).

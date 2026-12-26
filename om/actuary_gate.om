@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note om/actuary_gate.om: Pure seeded OM-2 regulatory verification gate.
 note Proves:
 note   1. FIPS 180-4 SHA-256 bit-exact match between fast OM-2 rotr and canonical seed/ng/sha256.om

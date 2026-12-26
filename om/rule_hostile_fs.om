@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note om/rule_hostile_fs.om: Hostile third-party underwriting rule attempting
 note fopen("/etc/passwd"), socknew (network exfil), and fork (process spawn).
 note Unsandboxed control: opens /etc/passwd, prints EXFIL: + 8 bytes, exits 0.

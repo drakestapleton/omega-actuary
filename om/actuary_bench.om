@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note om/actuary_bench.om: Pure seeded OM-2 head-to-head benchmark driver.
 note Runs 100 batches of 5% (3,277) and 1% (656) policy mutations for both
 note Exact Algebraic Delta + Incremental Merkle Root AND Full Portfolio Rescan,

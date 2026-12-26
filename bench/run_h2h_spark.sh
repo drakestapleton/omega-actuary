@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # bench/run_h2h_spark.sh: Reproducible pinned Cortex-X925 CPU 18 head-to-head
 # benchmark & regulatory verification harness on DGX Spark Linux AArch64.
 set -euo pipefail

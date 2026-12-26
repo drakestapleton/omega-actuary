@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note om/actuary_core.om: Pure seeded OM-2 regulatory actuarial risk engine.
 note Composed after om2 + om/sha256.om (reuses FIPS 180-4 sh_k round constants & IVs).
 note Zero floats, zero heap allocations, exact 64-bit signed minor units (cents & bps).

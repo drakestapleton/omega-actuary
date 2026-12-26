@@ -1,4 +1,4 @@
-note SPDX-License-Identifier: Apache-2.0
+note SPDX-License-Identifier: MIT
 note om/rule_overflow_trap.om: Negative control proving signed 64-bit reserve overflow
 note triggers Omega hardware trap 1 (OVERFLOW, exit 101) instead of silent wrap-around.
 om2

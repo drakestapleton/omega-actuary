@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Apache-2.0
+/* SPDX-License-Identifier: MIT
  * bench/actuary_ref.c: C reference implementation (gcc -O3 -mcpu=native)
  * Bit-for-bit identical pricing, claims adjudication, FIPS 180-4 SHA-256 Merkle tree,
  * algebraic delta + full-rescan baselines, and 100,000-trial SplitMix64 Solvency II MC.
